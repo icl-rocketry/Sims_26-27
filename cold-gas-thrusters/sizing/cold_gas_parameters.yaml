@@ -1,0 +1,71 @@
+# Cold gas roll control: simulator inputs. SI units.
+# TBD = to be determined (data from the team). TBC = to be chosen (design decision).
+
+gas:
+  species: nitrogen
+  gamma: 1.4
+  R: 296.8
+
+tank:
+  shared_with_engine: true
+  volume: TBD
+  initial_pressure: 240.0e+5
+  initial_temperature: TBD
+  engine_draw: TBD
+
+feed:
+  mode: TBC
+  regulator_pressure: TBC
+
+nozzle:
+  type: TBC
+  throat_diameter: TBC
+  exit_diameter: TBC
+  discharge_coefficient: TBD
+
+thrusters:
+  radius: TBC
+  axial_station: TBC
+  allow_single_firing: TBC
+  nozzles:
+    - {id: R_pos, side: right, roll_sign: +1}
+    - {id: R_neg, side: right, roll_sign: -1}
+    - {id: L_pos, side: left,  roll_sign: +1}
+    - {id: L_neg, side: left,  roll_sign: -1}
+
+valve:
+  open_delay: TBD
+  close_delay: TBD
+  min_on_time: TBD
+
+actuation:
+  mode: TBC
+  pulse_modulation: TBC
+  pulse_period: TBC
+
+controller:
+  type: TBC
+  sample_rate: TBC
+  deadband: TBC
+  gyro_noise: TBD
+
+rocket:
+  roll_inertia_launch: TBD
+  roll_inertia_burnout: TBD
+
+fins:
+  count: TBD
+  area: TBD
+  CN_alpha: TBD
+  y_cp: TBD
+  misalignment_tolerance_deg: TBD
+
+flight:
+  trajectory: TBD
+  max_q: TBD
+
+simulation:
+  dof: TBC
+  dt: TBC
+  t_end: TBC
+  monte_carlo_runs: TBC
