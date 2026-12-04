@@ -1,5 +1,6 @@
 # Cold gas roll control: simulator inputs. SI units.
 # TBD = to be determined (data from the team). TBC = to be chosen (design decision).
+# Numbers in place of TBD are mock values until the team provides real ones.
 
 gas:
   species: nitrogen
@@ -8,25 +9,26 @@ gas:
 
 tank:
   shared_with_engine: true
-  volume: TBD
+  volume: 0.005
   initial_pressure: 240.0e+5
-  initial_temperature: TBD
-  engine_draw: TBD
+  initial_temperature: 288.0
+  engine_draw: {mass_flow: 0.1, burn_time: 8.0}
 
 feed:
-  mode: TBC
-  regulator_pressure: TBC
+  mode: blowdown
+  regulator_pressure: null
 
 nozzle:
-  type: TBC
-  throat_diameter: TBC
-  exit_diameter: TBC
-  discharge_coefficient: TBD
+  type: converging_diverging
+  throat_diameter: sweep
+  area_ratio: sweep
+  separation_pressure_ratio: 0.4
+  discharge_coefficient: 0.9
 
 thrusters:
-  radius: TBC
-  axial_station: TBC
-  allow_single_firing: TBC
+  radius: 0.08
+  axial_station: null
+  allow_single_firing: false
   nozzles:
     - {id: R_pos, side: right, roll_sign: +1}
     - {id: R_neg, side: right, roll_sign: -1}
@@ -34,38 +36,43 @@ thrusters:
     - {id: L_neg, side: left,  roll_sign: -1}
 
 valve:
-  open_delay: TBD
-  close_delay: TBD
-  min_on_time: TBD
+  open_delay: 0.008
+  close_delay: 0.004
+  min_on_time: 0.010
 
 actuation:
-  mode: TBC
-  pulse_modulation: TBC
-  pulse_period: TBC
+  mode: pulse
+  pulse_modulation: width
+  pulse_period: 0.05
 
 controller:
-  type: TBC
-  sample_rate: TBC
-  deadband: TBC
-  gyro_noise: TBD
+  type: impulse_cancel_pi
+  sample_rate: 20
+  deadband: 0.02
+  gyro_noise: 0.002
+  deadband_kick_fraction: 0.5
+  integral_gain: 8.0
 
 rocket:
-  roll_inertia_launch: TBD
-  roll_inertia_burnout: TBD
+  roll_inertia_launch: 0.12
+  roll_inertia_burnout: 0.08
 
 fins:
-  count: TBD
-  area: TBD
-  CN_alpha: TBD
-  y_cp: TBD
-  misalignment_tolerance_deg: TBD
+  count: 4
+  area: 0.012
+  CN_alpha: 2.0
+  y_cp: 0.13
+  misalignment_tolerance_deg: 0.5
+  misalignment_case: all_same_direction
 
 flight:
-  trajectory: TBD
-  max_q: TBD
+  trajectory: vertical_prescribed
+  max_q: 45000.0
 
 simulation:
-  dof: TBC
-  dt: TBC
-  t_end: TBC
+  dof: 1
+  dt: 0.001
+  t_end: apogee
+  throat_sweep: {min: 0.0002, max: 0.0030, step: 0.0001}
+  area_ratio_sweep: [2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0, 15.0]
   monte_carlo_runs: TBC
