@@ -24,22 +24,16 @@ def period_average(x, steps):
 
 
 def plot_sweep(results, best):
-    """J against throat diameter, one line per nozzle area ratio (light = small, dark = large)."""
-    ratios = sorted({r["eps"] for r in results}, key=lambda e: -1 if e is None else e)
-    shades = plt.cm.Blues(np.linspace(0.35, 0.95, len(ratios)))
+    d = np.array([r["d_t"] for r in results]) * 1e3
+    J = np.array([r["J"] for r in results])
     fig, ax = plt.subplots(figsize=(8, 4.5))
-    for eps, c in zip(ratios, shades):
-        rs = sorted((r for r in results if r["eps"] == eps), key=lambda r: r["d_t"])
-        label = "converging" if eps is None else f"area ratio {eps:g}"
-        ax.plot([r["d_t"] * 1e3 for r in rs], [r["J"] for r in rs], color=c, linewidth=1.5, label=label)
+    ax.plot(d, J, color=BLUE, marker="o", markersize=4)
     ax.plot(best["d_t"] * 1e3, best["J"], "o", color=BLUE, markersize=9,
             markeredgecolor="white", markeredgewidth=2)
     ax.set_xlabel("Throat diameter (mm)")
     ax.set_ylabel("Integral of |roll rate| (rad)")
-    eps_txt = "converging" if best["eps"] is None else f"area ratio {best['eps']:g}"
-    ax.set_title(f"Nozzle sweep (smaller is better): best {best['d_t']*1e3:.2f} mm, {eps_txt}, "
-                 f"J = {best['J']:.1f} rad", loc="left", color=TEXT, fontsize=9)
-    ax.legend(loc="upper right", fontsize=8, ncol=2)
+    ax.set_title(f"Throat sweep (smaller is better): best {best['d_t']*1e3:.2f} mm, "
+                 f"J = {best['J']:.1f} rad", loc="left", color=TEXT)
     fig.tight_layout()
     return fig
 
@@ -52,9 +46,7 @@ def plot_run(run):
     ax = axes[0]
     ax.plot(t, run["q"] / 1e3, color=BLUE)
     ax.set_ylabel("q (kPa)")
-    eps = run["summary"]["eps"]
-    ax.set_title(f"Best run, throat {run['summary']['d_t']*1e3:.2f} mm, "
-                 + ("converging" if eps is None else f"area ratio {eps:g}"), loc="left", color=TEXT)
+    ax.set_title(f"Best run, throat {run['summary']['d_t']*1e3:.2f} mm", loc="left", color=TEXT)
 
     ax = axes[1]
     ax.plot(t, run["omega"], color=BLUE)
@@ -88,7 +80,7 @@ def plot_run(run):
 if __name__ == "__main__":
     results = sim.sweep()
     b = sim.best(results)
-    run = sim.run_flight(b["d_t"], b["eps"])
+    run = sim.run_flight(b["d_t"])
     plot_sweep(results, b).savefig("cold_gas_sweep.png", dpi=150)
     plot_run(run).savefig("cold_gas_best_run.png", dpi=150)
     plt.show()

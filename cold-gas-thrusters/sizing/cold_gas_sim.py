@@ -2,14 +2,14 @@
 
 Flies a prescribed straight-up trajectory from launch to apogee and simulates the roll of
 the rocket under fin misalignment and a pair of cold gas thrusters fed from the nitrogen
-tank shared with the engine. Sweeps throat diameter (and nozzle area ratio) and keeps the
-design with the smallest integral of |roll rate|.
+tank shared with the engine. The nozzles are converging only, so the gas leaves at the
+choked throat. Sweeps throat diameter and keeps the design with the smallest integral of
+|roll rate|.
 
 All inputs are in cold_gas_parameters.yaml. Run this file to print the sweep, or run
 plot_cold_gas.py for plots.
 """
 
-from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -42,8 +42,6 @@ regulator_pressure = p["feed"]["regulator_pressure"]       # Pa
 # Nozzle
 nozzle_type = p["nozzle"]["type"]
 throat_diameter = p["nozzle"]["throat_diameter"]           # m
-area_ratio = p["nozzle"]["area_ratio"]                     # exit area / throat area, or "sweep"
-separation_pressure_ratio = p["nozzle"]["separation_pressure_ratio"]  # p_e / p_a below which flow separates
 discharge_coefficient = p["nozzle"]["discharge_coefficient"]  # -
 
 # Thrusters
@@ -92,7 +90,6 @@ dt = p["simulation"]["dt"]                                 # s
 t_end = p["simulation"]["t_end"]                           # s
 monte_carlo_runs = p["simulation"]["monte_carlo_runs"]
 throat_sweep = p["simulation"]["throat_sweep"]             # m: min, max, step
-area_ratio_sweep = p["simulation"]["area_ratio_sweep"]     # exit area / throat area
 
 
 # ---- Constants ----
@@ -111,7 +108,7 @@ g0 = 9.81                                       # m/s^2
 #   p_a      outside air pressure, Pa
 
 
-# ---- Nozzle: choked throat, converging or converging-diverging ----
+# ---- Nozzle: converging, choked throat ----
 
 def throat_area(d_t, C_d):
     """Effective throat area, m^2. d_t: throat diameter, m. C_d: discharge coefficient."""
@@ -132,42 +129,13 @@ def throat_state(p0, T0):
     return T_s, p_s, rho_s, v_s
 
 
-@lru_cache(maxsize=None)                    # same eps every step, so solve it once
-def exit_mach(eps):
-    """Supersonic exit Mach number for area ratio eps = A_e / A*, from the area-Mach relation
-    A/A* = (1/M) * (T_ratio * (1 + (gamma-1)/2 * M^2))^((gamma+1)/(2(gamma-1))), by bisection."""
-    def area(M):
-        return (T_ratio * (1 + 0.5 * (gamma - 1) * M**2)) ** ((gamma + 1) / (2 * (gamma - 1))) / M
-    lo, hi = 1.0, 20.0
-    for _ in range(100):
-        M = 0.5 * (lo + hi)
-        if area(M) < eps:
-            lo = M
-        else:
-            hi = M
-    return 0.5 * (lo + hi)
-
-
-def nozzle_flow(p0, T0, A_eff, p_a, eps=None):
+def nozzle_flow(p0, T0, A_eff, p_a):
     """Mass flow (kg/s) and thrust (N) of one open nozzle. A_eff: effective throat area, m^2.
-    eps: exit/throat area ratio for a converging-diverging nozzle, None for converging only.
-
-    Converging-diverging: the exit Mach number, and so p_e/p0 and T_e/T0, are fixed by eps.
-    If p_e falls below separation_pressure_ratio * p_a, the flow is treated as separated and
-    the nozzle as converging only (gas leaves at throat conditions).
-    """
+    The gas leaves at the throat, at Mach 1."""
     if not is_choked(p0, p_a):
         raise ValueError("Nozzle not choked: the choked equations do not apply.")
     T_s, p_s, rho_s, v_s = throat_state(p0, T0)
     m_dot = rho_s * v_s * A_eff                 # kg/s, mass through the throat
-    if eps is not None:
-        M_e = exit_mach(eps)
-        T_e = T0 / (1 + 0.5 * (gamma - 1) * M_e**2)          # K, exit temperature
-        p_e = p0 * (T_e / T0) ** (gamma / (gamma - 1))       # Pa, exit pressure
-        if p_e >= separation_pressure_ratio * p_a:
-            v_e = M_e * np.sqrt(gamma * R * T_e)             # m/s, exit speed
-            A_e = eps * A_eff / discharge_coefficient        # m^2, geometric exit area
-            return m_dot, m_dot * v_e + (p_e - p_a) * A_e
     F = m_dot * v_s + (p_s - p_a) * A_eff       # N, momentum term + pressure term
     return m_dot, F
 
@@ -295,7 +263,7 @@ def fin_deltas():
 
 # ---- Controller: impulse_cancel_pi, width-modulated pulses ----
 
-def controller_pulse(omega_meas, d_hat, p0, T0, A_eff, p_a, I, K_i, eps):
+def controller_pulse(omega_meas, d_hat, p0, T0, A_eff, p_a, I, K_i):
     """Pulse for this period: (width in s, roll sign of the pair, new fin torque estimate).
 
     1. Integral term: d_hat, the estimated steady disturbance torque (N m), grows by
@@ -311,7 +279,7 @@ def controller_pulse(omega_meas, d_hat, p0, T0, A_eff, p_a, I, K_i, eps):
     T = 1 / controller_sample_rate
     if p0 <= 0 or not is_choked(p0, p_a):
         return 0.0, 0, d_hat
-    _, F = nozzle_flow(p0, T0, A_eff, p_a, eps)
+    _, F = nozzle_flow(p0, T0, A_eff, p_a)
     tau_max = pair_torque(F, thruster_radius)                        # N m, one pair fully open
 
     d_hat = float(np.clip(d_hat + K_i * omega_meas * T, -tau_max, tau_max))
@@ -336,10 +304,9 @@ def valve_open(t, start, width):
 
 # ---- Simulation ----
 
-def run_flight(d_t, eps=None, K_i=None, seed=0):
-    """Fly launch to apogee with throat diameter d_t (m), nozzle area ratio eps
-    (None = converging only) and integral gain K_i (N m per rad, default from the YAML).
-    Returns time histories and a summary."""
+def run_flight(d_t, K_i=None, seed=0):
+    """Fly launch to apogee with throat diameter d_t (m) and integral gain K_i
+    (N m per rad, default from the YAML). Returns time histories and a summary."""
     K_i = integral_gain if K_i is None else K_i
     rng = np.random.default_rng(seed)
     A_eff = throat_area(d_t, discharge_coefficient)
@@ -372,14 +339,14 @@ def run_flight(d_t, eps=None, K_i=None, seed=0):
 
         if k % steps_per_sample == 0:
             omega_meas = omega + rng.normal(0.0, gyro_noise)
-            width, sign, d_hat = controller_pulse(omega_meas, d_hat, p_feed, T0, A_eff, p_a, I, K_i, eps)
+            width, sign, d_hat = controller_pulse(omega_meas, d_hat, p_feed, T0, A_eff, p_a, I, K_i)
             prev, pulse = pulse, (t, width, sign)
             out["width"][k] = width
 
         tau_thr, m_dot_thr = 0.0, 0.0
         for start, width, sign in (prev, pulse):
             if valve_open(t, start, width) and p_feed > 0 and is_choked(p_feed, p_a):
-                m_dot, F = nozzle_flow(p_feed, T0, A_eff, p_a, eps)
+                m_dot, F = nozzle_flow(p_feed, T0, A_eff, p_a)
                 tau_thr += sign * pair_torque(F, thruster_radius)
                 m_dot_thr += 2 * m_dot          # both nozzles of the pair
 
@@ -398,7 +365,6 @@ def run_flight(d_t, eps=None, K_i=None, seed=0):
 
     out["summary"] = {
         "d_t": d_t,
-        "eps": eps,
         "K_i": K_i,
         "J": np.sum(np.abs(out["omega"])) * dt,      # rad, integral of |omega| over the flight
         "thruster_gas": thruster_gas,                # kg
@@ -411,11 +377,9 @@ def run_flight(d_t, eps=None, K_i=None, seed=0):
 
 
 def sweep():
-    """Run the flight for every throat diameter (and area ratio, for a converging-diverging
-    nozzle) in the sweeps. Returns the summaries."""
+    """Run the flight for every throat diameter in throat_sweep. Returns the summaries."""
     d_values = np.arange(throat_sweep["min"], throat_sweep["max"] + 1e-12, throat_sweep["step"])
-    eps_values = area_ratio_sweep if nozzle_type == "converging_diverging" else [None]
-    return [run_flight(d, eps)["summary"] for eps in eps_values for d in d_values]
+    return [run_flight(d)["summary"] for d in d_values]
 
 
 def best(summaries):
@@ -426,10 +390,9 @@ def best(summaries):
 if __name__ == "__main__":
     print(f"burnout {v_burnout:.0f} m/s at {h_burnout:.0f} m, apogee at {t_apogee:.1f} s")
     results = sweep()
-    print("  eps   best d (mm)   J (rad)  max|w| (rad/s)  gas (kg)  p burnout (bar)")
-    for eps in sorted({r["eps"] for r in results}, key=lambda e: -1 if e is None else e):
-        s = best([r for r in results if r["eps"] == eps])
-        print(f"{str(eps):>5}  {s['d_t']*1e3:11.2f}  {s['J']:8.3f}  {s['max_abs_omega']:13.3f}  "
-              f"{s['thruster_gas']:8.3f}  {s['p_burnout']/1e5:15.1f}")
+    print(" d (mm)   J (rad)  max|w| (rad/s)  gas (kg)  p burnout (bar)  p apogee (bar)")
+    for s in results:
+        print(f"{s['d_t']*1e3:6.2f}  {s['J']:8.3f}  {s['max_abs_omega']:13.3f}  "
+              f"{s['thruster_gas']:8.3f}  {s['p_burnout']/1e5:15.1f}  {s['p_final']/1e5:14.1f}")
     b = best(results)
-    print(f"best: throat {b['d_t']*1e3:.2f} mm, area ratio {b['eps']} (J = {b['J']:.3f} rad)")
+    print(f"best throat diameter: {b['d_t']*1e3:.2f} mm (J = {b['J']:.3f} rad)")
